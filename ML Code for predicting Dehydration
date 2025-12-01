@@ -1,0 +1,156 @@
+# -------------------------
+# Hydration Prediction with SVM + GridSearchCV (Target ~0.95 Accuracy)
+# -------------------------
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split, GridSearchCV, StratifiedKFold
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+from sklearn.metrics import (
+    accuracy_score, classification_report, confusion_matrix,
+    cohen_kappa_score, matthews_corrcoef, fbeta_score, log_loss
+)
+from numpy import sqrt
+import joblib
+
+# 1. Load dataset
+df = pd.read_csv("balanced_skin_hydration_dataset.csv")
+
+# Check class distribution
+print("Class distribution:\n", df["Target"].value_counts())
+
+# 2. Features & Target
+X = df.drop("Target", axis=1)
+y = df["Target"]
+
+# 3. Train-Test Split
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+# 4. Scaling
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+# 5. Hyperparameter tuning
+param_grid = {
+    "C": np.linspace(50, 300, 6),      # Wider range for C
+    "gamma": [0.001, 0.005, 0.01, 0.02, 0.05, 0.1],
+    "kernel": ["rbf"],
+    "class_weight": [None, "balanced"]
+}
+
+cv_strategy = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)
+
+grid = GridSearchCV(
+    SVC(probability=True),   # ✅ Enable probability for predict_proba
+    param_grid,
+    cv=cv_strategy,
+    scoring="accuracy",
+    n_jobs=-1,
+    verbose=1
+)
+
+grid.fit(X_train_scaled, y_train)
+print("\nBest Parameters:", grid.best_params_)
+
+# 6. Train Best SVM Model
+svm_model = grid.best_estimator_
+y_pred = svm_model.predict(X_test_scaled)
+
+# 7. Evaluation
+acc = accuracy_score(y_test, y_pred)
+print("\nAccuracy on Test Set:", round(acc, 4))
+print("\nClassification Report:\n", classification_report(y_test, y_pred))
+
+# Confusion Matrix
+plt.figure(figsize=(6,4))
+sns.heatmap(confusion_matrix(y_test, y_pred), annot=True, fmt="d", cmap="Blues")
+plt.xlabel("Predicted")
+plt.ylabel("Actual")
+plt.title("Confusion Matrix (Optimized SVM)")
+plt.show()
+
+# Predicted classes count
+unique_classes, counts = np.unique(y_pred, return_counts=True)
+print("\nPredicted classes in test set:", dict(zip(unique_classes, counts)))
+
+# 8. Save model & scaler
+joblib.dump(svm_model, "svm_hydration_model.pkl")
+joblib.dump(scaler, "scaler.pkl")
+print("\n✅ Model and scaler saved successfully!")
+
+# ✅ Additional metrics
+train_acc = accuracy_score(y_train, svm_model.predict(X_train_scaled))
+val_acc   = grid.best_score_          # Mean CV accuracy from GridSearchCV
+test_acc  = accuracy_score(y_test, y_pred)
+kappa     = cohen_kappa_score(y_test, y_pred)
+mcc       = matthews_corrcoef(y_test, y_pred)
+f2        = fbeta_score(y_test, y_pred, beta=2)  # F2 Score
+logloss   = log_loss(y_test, svm_model.predict_proba(X_test_scaled))  # ✅ Now works
+cm        = confusion_matrix(y_test, y_pred)
+gmean     = sqrt((cm[0,0]/(cm[0,0]+cm[0,1])) * (cm[1,1]/(cm[1,0]+cm[1,1])))
+
+print("\n--- Additional Performance Metrics ---")
+print(f"Train Accuracy:      {train_acc:.4f}")
+print(f"Validation Accuracy: {val_acc:.4f}")
+print(f"Test Accuracy:       {test_acc:.4f}")
+print(f"Cohen’s Kappa:       {kappa:.4f}")
+print(f"MCC:                 {mcc:.4f}")
+print(f"F2 Score:            {f2:.4f}")
+print(f"Log Loss:            {logloss:.4f}")
+print(f"G-Mean:              {gmean:.4f}")
+
+
+new_data = pd.DataFrame([{
+    "Electrical_Capacitance": 75.0,
+        "Impedance": 880.0,
+        "Skin_Temperature": 30.5,
+        "Skin_Conductance": 1.4,
+        "Skin_Reflectance": 0.36,
+        "Color_Metrics": 92.0,
+        "TEWL": 6.5,
+        "Ambient_Humidity": 60.0,
+        "Ambient_Temperature": 26.0,
+        "Time_of_Day": 1
+
+}])
+
+# Scale new data
+new_data_scaled = scaler.transform(new_data)
+
+# Predict
+prediction = svm_model.predict(new_data_scaled)[0]
+status = "Dehydrated 🔥" if prediction == 0 else "Hydrated 💧"
+print("\nPrediction for new data:", status)
+
+
+
+new_data = pd.DataFrame([{
+    
+        "Electrical_Capacitance": 45.0,
+        "Impedance": 1100.0,
+        "Skin_Temperature": 32.0,
+        "Skin_Conductance": 0.9,
+        "Skin_Reflectance": 0.42,
+        "Color_Metrics": 85.0,
+        "TEWL": 9.0,
+        "Ambient_Humidity": 40.0,
+        "Ambient_Temperature": 30.0,
+        "Time_of_Day": 2
+    
+
+
+}])
+
+# Scale new data
+new_data_scaled = scaler.transform(new_data)
+
+# Predict
+prediction = svm_model.predict(new_data_scaled)[0]
+status = "Dehydrated 🔥" if prediction == 0 else "Hydrated 💧"
+print("\nPrediction for new data:", status)
